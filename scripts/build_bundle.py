@@ -140,6 +140,18 @@ def rename_cab(bundle, paint_name: str) -> None:
             bundle.files[cab_name] = val
 
 
+def check_preload_ranges(ab_data) -> None:
+    """Every container entry's preload range must sit inside m_PreloadTable
+    and include the entry's own asset."""
+    table = ab_data.m_PreloadTable
+    for path, info in ab_data.m_Container:
+        start, size = info.preloadIndex, info.preloadSize
+        if start < 0 or size < 1 or start + size > len(table):
+            raise ValueError(f"{path}: preload range {start}+{size} is outside the {len(table)}-entry table")
+        if info.asset.m_PathID not in {p.m_PathID for p in table[start:start + size]}:
+            raise ValueError(f"{path}: preload range {start}+{size} does not include its own asset")
+
+
 def build_single_bundle(
     paint_name: str,
     diffuse: Image.Image,
@@ -201,9 +213,20 @@ def build_single_bundle(
     new_container.sort(key=lambda x: x[0])
     ab_data.m_Container = [(path, info) for _, path, info in new_container]
 
-    # Prune preload table to only our 3 textures - removes leftover template entries
-    container_pathids = {info.asset.m_PathID for _, info in ab_data.m_Container}
-    ab_data.m_PreloadTable = [p for p in ab_data.m_PreloadTable if p.m_PathID in container_pathids]
+    # Rebuild the preload table with only our 3 textures (drops the leftover
+    # template entries) and point each container entry at its own slot.
+    # The template's preloadIndex values index the template's 7-entry table,
+    # so they must be renumbered: Unity does not bounds check the range, and
+    # an index past the end makes LoadAsset preload random objects, which
+    # can crash the game (OCB fork notes, "the paint-load crash").
+    by_pathid = {p.m_PathID: p for p in ab_data.m_PreloadTable}
+    preload = []
+    for _, info in ab_data.m_Container:
+        info.preloadIndex = len(preload)
+        info.preloadSize = 1
+        preload.append(by_pathid.get(info.asset.m_PathID, info.asset))
+    ab_data.m_PreloadTable = preload
+    check_preload_ranges(ab_data)
 
     ab_data.save()
 
