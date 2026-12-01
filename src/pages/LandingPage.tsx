@@ -250,7 +250,7 @@ export default function LandingPage() {
               },
               {
                 q: 'How many paints can I add?',
-                a: 'The game has a hard cap of 255 total paints. Vanilla uses 154, so you have 101 slots for mods. If you also run Pyro Paints (77), that leaves 24. Plan your packs accordingly.',
+                a: 'Without PaintUnlocked the game caps you at 255 total paints. Vanilla uses 154, so you have 101 slots for mods, and running Pyro Paints (77) on top leaves 24. KitsunePaintUnlocked raises the cap to 1023, which is room for any pack you can build. It has to be installed on the server and on every client.',
               },
               {
                 q: 'I see red "Graphics.CopyTexture" errors in the F1 console. Is that bad?',
@@ -262,7 +262,7 @@ export default function LandingPage() {
               },
               {
                 q: 'Can I add more PBR channels like AO, height, or emissive?',
-                a: "No — 7D2D only supports three texture channels: Diffuse, Normal, and Specular. That's a hard limit in the game's shader. The specular map is a packed RGBA texture, so there's some flexibility within that one map, but you can't add additional channels.",
+                a: "AO and emissive yes, height no. The block shader reads three textures: Diffuse, Normal, and Specular. That specular slot is a packed RGBA map (R metallic, G ambient occlusion, B emission, A roughness), so paint those channels and you get AO and glow out of the same file. Height is the real no: there is no parallax or displacement input anywhere in the shader, so a height map has nothing to plug into.",
               },
               {
                 q: 'What does the Block Span / texture slicing feature do?',
