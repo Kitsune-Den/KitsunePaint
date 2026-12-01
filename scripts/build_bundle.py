@@ -152,6 +152,58 @@ def check_preload_ranges(ab_data) -> None:
             raise ValueError(f"{path}: preload range {start}+{size} does not include its own asset")
 
 
+def prune_template_leftovers(bundle, ab_data, written_path_ids: set) -> int:
+    """Drop the template assets this paint never used, and the stream file
+    they lived in. Returns the number of objects removed.
+
+    The template holds 7 textures (3 DXT1 + 4 DXT5) with their pixels in a
+    shared `CAB-Atlas.resS` stream, and a paint overwrites 3 of them.
+    `set_image` stores the new pixels INLINE and clears `m_StreamData`, but
+    the stream file itself was copied to the output untouched, so each
+    bundle shipped our 3 inline textures plus all 7 original payloads: about
+    1.8 MB of dead weight in a 2.7 MB bundle.
+
+    The 4 untouched objects were dangling as well as unused, since they
+    still pointed at `archive:/CAB-Atlas/CAB-Atlas.resS` and `rename_cab`
+    had already renamed that stream.
+
+    Dropping the stream is only safe because every texture left in the
+    container is one we just wrote inline, which this function verifies
+    rather than assumes.
+    """
+    keep = {info.asset.m_PathID for _, info in ab_data.m_Container}
+
+    unwritten = keep - written_path_ids
+    if unwritten:
+        raise ValueError(
+            f"container references {len(unwritten)} texture(s) this build did not write "
+            f"({sorted(unwritten)}); refusing to drop the stream file they may read from"
+        )
+
+    keep |= {ab_object.path_id for ab_object in _bundle_objects(bundle)
+             if getattr(ab_object.type, "name", ab_object.type) == "AssetBundle"}
+
+    dropped = 0
+    for sf in bundle.files.values():
+        objects = getattr(sf, "objects", None)
+        if not objects:
+            continue
+        for path_id in [pid for pid in objects if pid not in keep]:
+            del objects[path_id]
+            dropped += 1
+
+    for name in [n for n in bundle.files if n.endswith(".resS")]:
+        del bundle.files[name]
+
+    return dropped
+
+
+def _bundle_objects(bundle):
+    for sf in bundle.files.values():
+        for obj in (getattr(sf, "objects", None) or {}).values():
+            yield obj
+
+
 def build_single_bundle(
     paint_name: str,
     diffuse: Image.Image,
@@ -185,6 +237,10 @@ def build_single_bundle(
     normal_slots = fmt12_slots[:-1] if len(fmt12_slots) > 1 else []
 
     new_container = []
+    # Every texture we overwrite gets its pixels stored inline by set_image.
+    # prune_template_leftovers needs that list to prove the template's stream
+    # file is dead before it drops it.
+    written_path_ids = set()
 
     if diffuse_slots:
         slot_i, _, asset_info, path_id = diffuse_slots[0]
@@ -192,6 +248,7 @@ def build_single_bundle(
         tex_data.set_image(diffuse, mipmap_count=MIP_COUNT)
         tex_data.m_Name = f"{paint_name}_diffuse"
         tex_data.save()
+        written_path_ids.add(path_id)
         new_container.append((slot_i, f"assets/{paint_name}_diffuse.png", asset_info))
 
     if normal_slots:
@@ -200,6 +257,7 @@ def build_single_bundle(
         tex_data.set_image(normal, mipmap_count=MIP_COUNT)
         tex_data.m_Name = f"{paint_name}_normal"
         tex_data.save()
+        written_path_ids.add(path_id)
         new_container.append((slot_i, f"assets/{paint_name}_normal.png", asset_info))
 
     if specular_slots:
@@ -208,6 +266,7 @@ def build_single_bundle(
         tex_data.set_image(specular, mipmap_count=MIP_COUNT)
         tex_data.m_Name = f"{paint_name}_specular"
         tex_data.save()
+        written_path_ids.add(path_id)
         new_container.append((slot_i, f"assets/{paint_name}_specular.png", asset_info))
 
     new_container.sort(key=lambda x: x[0])
@@ -229,6 +288,8 @@ def build_single_bundle(
     check_preload_ranges(ab_data)
 
     ab_data.save()
+
+    prune_template_leftovers(bundle, ab_data, written_path_ids)
 
     with open(output_path, "wb") as f:
         f.write(bundle.save())
