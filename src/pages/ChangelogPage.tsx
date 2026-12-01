@@ -10,6 +10,15 @@ type Release = { version: string; date: string; changes: Change[] }
 
 const RELEASES: Release[] = [
   {
+    version: '1.9.0',
+    date: 'December 2026',
+    changes: [
+      { type: 'fixed', text: 'Paint packs built before this release can crash the game while a world loads, and rebuilding is the fix. Every bundle listed its textures with a preload index pointing past the end of its own preload table, which made Unity preload whatever objects happened to sit at those positions. Those objects lose their scripts, and the crash lands about a second after you spawn in, with "The file \'none\' is corrupted!" in the log just before it. Whether a given launch dies depends on whether a damaged prefab gets used, so a relaunch often works and the pack looks fine. Rebuild your pack and upload the new bundles; nothing else about the pack changes, and paint IDs and names stay as they were.' },
+      { type: 'improved', text: 'Bundles are about a third of their old size. The builder starts from a template holding seven textures and overwrites three of them, but the file those textures read from was being copied into your pack untouched, so every bundle shipped your three paints plus all seven originals. A single 512x512 paint went from 2.7 MB to 0.86 MB, and a twenty-paint pack from roughly 53 MB to 17 MB. Your textures come out byte for byte identical, so this is dead weight leaving and nothing else. Existing packs keep their old size until you rebuild them.' },
+      { type: 'fixed', text: 'Leftover template textures no longer linger in your bundles pointing at a file that is not there. They were never referenced by the pack, so the game ignored them, but any tool that reads every texture in a bundle hit a missing-resource error on them.' },
+    ],
+  },
+  {
     version: '1.8.1',
     date: 'August 2026',
     changes: [
