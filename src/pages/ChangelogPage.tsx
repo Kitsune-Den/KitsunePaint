@@ -10,6 +10,14 @@ type Release = { version: string; date: string; changes: Change[] }
 
 const RELEASES: Release[] = [
   {
+    version: '1.9.1',
+    date: 'December 2026',
+    changes: [
+      { type: 'fixed', text: 'Packs built here now work with OCBCustomTextures 1.0.0. Bundles were missing the two smallest sizes of each texture (8 mip levels where a 512x512 texture has 10), and OCBCustomTextures 1.0.0 stops the world from loading when it finds one like that, with "Source dimensions do not match block paint texture slice" in the log. Rebuild your pack and upload the new bundles. Paint IDs and names stay as they were, and the sizes that were already there come out exactly the same. If you play with PaintUnlocked, keep the OCBCustomTextures version that comes with it.' },
+      { type: 'fixed', text: 'Rebuilt packs no longer set off the red "invalid source mip level (got 8, have 8 mips)" lines that older OCBCustomTextures versions print in the F1 console. The FAQ used to blame those on OCBCustomTextures\'s own textures. Our bundles could cause them, and so can packs made with other tools, so the FAQ is corrected.' },
+    ],
+  },
+  {
     version: '1.9.0',
     date: 'December 2026',
     changes: [
