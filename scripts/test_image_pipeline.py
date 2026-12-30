@@ -5,6 +5,7 @@ and orientations. Surfaces three classes of bug we've seen reported:
   1. ASPECT distortion ~ non-square sources getting squashed by resize_to_512
   2. ORIENTATION drift  ~ EXIF Orientation tags on JPGs ignored
   3. (placeholder)      ~ "frame cut off" needs reporter clarification
+  4. MIP levels missing ~ fewer than the full chain breaks OcbCustomTextures 1.0.0
 
 For each fixture we:
   - Create a deterministic image with 4 colored corner-stripes:
@@ -219,14 +220,34 @@ def run_pipeline(fixture_path: Path) -> Image.Image:
     # NOTE: temp dir is gone by the time we exit the `with` ~ that's fine,
     # everything we need is in `bundle_bytes`.
     env = UnityPy.load(io.BytesIO(bundle_bytes))
+    diffuse = None
+    seen = 0
     for obj in env.objects:
         if obj.type.name != "Texture2D":
             continue
         tex = obj.parse_as_object()
-        name = getattr(tex, "m_Name", "")
-        if "diffuse" in name.lower():
-            return tex.image  # PIL.Image
-    raise RuntimeError("No diffuse Texture2D found in built bundle")
+        seen += 1
+        check_full_mip_chain(tex)
+        if "diffuse" in tex.m_Name.lower():
+            diffuse = tex.image  # PIL.Image
+    if seen != 3:
+        raise RuntimeError(f"expected 3 textures in the bundle, found {seen}")
+    if diffuse is None:
+        raise RuntimeError("No diffuse Texture2D found in built bundle")
+    return diffuse
+
+
+def check_full_mip_chain(tex) -> None:
+    """
+    OcbCustomTextures copies every mip level of the game's paint array, down to
+    1x1. A bundle with fewer stops OCB 1.0.0 from loading the world.
+    """
+    want = {10: 174776, 12: 349552}  # bytes of a full 512x512 chain: DXT1, DXT5
+    fmt = int(tex.m_TextureFormat)
+    if (tex.m_Width, tex.m_Height, tex.m_MipCount) != (512, 512, 10):
+        raise RuntimeError(f"{tex.m_Name}: {tex.m_Width}x{tex.m_Height} with {tex.m_MipCount} mips, want 512x512 with 10")
+    if len(tex.image_data) != want.get(fmt):
+        raise RuntimeError(f"{tex.m_Name}: {len(tex.image_data)} bytes in format {fmt}, want {want.get(fmt)}")
 
 
 # ─── Test cases ──────────────────────────────────────────────────────────

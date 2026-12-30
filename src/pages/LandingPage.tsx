@@ -254,7 +254,7 @@ export default function LandingPage() {
               },
               {
                 q: 'I see red "Graphics.CopyTexture" errors in the F1 console. Is that bad?',
-                a: "Those mipmap warnings come from OCBCustomTextures' built-in textures, not from KitsunePaint bundles. They're purely cosmetic — your paints work fine. Every paint mod produces them.",
+                a: 'If it says "invalid source mip level (got 8, have 8 mips)", the pack was built before 30 December 2026, when KitsunePaint left out the two smallest sizes of each texture. The paints still show up with the PaintUnlocked version of OCBCustomTextures, but OCBCustomTextures 1.0.0 gets stuck loading the world. Rebuild the pack here and use the new bundles. Your paint names and IDs stay the same.',
               },
               {
                 q: 'My texture glows in the dark. What gives?',

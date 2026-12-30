@@ -36,6 +36,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from PIL import Image, ImageOps
 import UnityPy
+from UnityPy.export.Texture2DConverter import image_to_texture2d
 
 SCRIPT_DIR = Path(__file__).parent
 DEFAULT_TEMPLATE = SCRIPT_DIR / "Atlas.template.unity3d"
@@ -46,7 +47,11 @@ DEFAULT_SPECULAR_COLOR = (16, 200, 0, 235)
 
 FMT_DXT1 = 10
 FMT_DXT5 = 12
-MIP_COUNT = 8
+# The full chain down to 1x1: 10 levels for 512x512. The game's paint array has
+# all of them, and OcbCustomTextures copies a paint into it level by level. A
+# shorter chain makes OCB 1.0.0 stop the world from loading ("Source dimensions
+# do not match block paint texture slice").
+MIP_COUNT = max(TARGET_SIZE).bit_length()
 
 
 def sanitize_pack_id(name: str) -> str:
@@ -152,6 +157,44 @@ def check_preload_ranges(ab_data) -> None:
             raise ValueError(f"{path}: preload range {start}+{size} does not include its own asset")
 
 
+def set_image_all_mips(tex_data, img: Image.Image) -> None:
+    """UnityPy's set_image, plus the 2x2 and 1x1 levels it leaves out.
+
+    UnityPy stops at 4x4, the size of one DXT block, and lowers m_MipCount
+    without a word. The smaller levels still take one whole block each, of which
+    the GPU reads the first 2x2 or 1x1 pixels, so repeat the pixels to fill it.
+    """
+    tex_data.set_image(img, mipmap_count=MIP_COUNT)
+    data = tex_data.image_data
+    for mip in range(tex_data.m_MipCount, MIP_COUNT):
+        size = TARGET_SIZE[0] >> mip
+        small = img.resize((size, size), Image.BOX)
+        block = Image.new("RGBA", (4, 4))
+        for x in range(0, 4, size):
+            for y in range(0, 4, size):
+                block.paste(small, (x, y))
+        data += image_to_texture2d(block, tex_data.m_TextureFormat)[0]
+    tex_data.image_data = data
+    tex_data.m_CompleteImageSize = len(data)
+    tex_data.m_MipCount = MIP_COUNT
+    check_mip_chain(tex_data)
+
+
+def check_mip_chain(tex_data) -> None:
+    """A saved texture must hold every mip level down to 1x1, with all its pixels."""
+    block_bytes = 8 if int(tex_data.m_TextureFormat) == FMT_DXT1 else 16
+    width, height = TARGET_SIZE
+    expected = sum(
+        max(1, ((width >> mip) + 3) // 4) * max(1, ((height >> mip) + 3) // 4) * block_bytes
+        for mip in range(MIP_COUNT)
+    )
+    if tex_data.m_MipCount != MIP_COUNT or len(tex_data.image_data) != expected:
+        raise ValueError(
+            f"{tex_data.m_Name}: {tex_data.m_MipCount} mip levels in {len(tex_data.image_data)} bytes, "
+            f"expected {MIP_COUNT} in {expected}"
+        )
+
+
 def prune_template_leftovers(bundle, ab_data, written_path_ids: set) -> int:
     """Drop the template assets this paint never used, and the stream file
     they lived in. Returns the number of objects removed.
@@ -245,8 +288,8 @@ def build_single_bundle(
     if diffuse_slots:
         slot_i, _, asset_info, path_id = diffuse_slots[0]
         tex_data = tex_by_pathid[path_id].parse_as_object()
-        tex_data.set_image(diffuse, mipmap_count=MIP_COUNT)
         tex_data.m_Name = f"{paint_name}_diffuse"
+        set_image_all_mips(tex_data, diffuse)
         tex_data.save()
         written_path_ids.add(path_id)
         new_container.append((slot_i, f"assets/{paint_name}_diffuse.png", asset_info))
@@ -254,8 +297,8 @@ def build_single_bundle(
     if normal_slots:
         slot_i, _, asset_info, path_id = normal_slots[0]
         tex_data = tex_by_pathid[path_id].parse_as_object()
-        tex_data.set_image(normal, mipmap_count=MIP_COUNT)
         tex_data.m_Name = f"{paint_name}_normal"
+        set_image_all_mips(tex_data, normal)
         tex_data.save()
         written_path_ids.add(path_id)
         new_container.append((slot_i, f"assets/{paint_name}_normal.png", asset_info))
@@ -263,8 +306,8 @@ def build_single_bundle(
     if specular_slots:
         slot_i, _, asset_info, path_id = specular_slots[0]
         tex_data = tex_by_pathid[path_id].parse_as_object()
-        tex_data.set_image(specular, mipmap_count=MIP_COUNT)
         tex_data.m_Name = f"{paint_name}_specular"
+        set_image_all_mips(tex_data, specular)
         tex_data.save()
         written_path_ids.add(path_id)
         new_container.append((slot_i, f"assets/{paint_name}_specular.png", asset_info))
