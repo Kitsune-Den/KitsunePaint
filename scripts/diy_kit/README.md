@@ -88,9 +88,10 @@ web tool instead.
 ## Troubleshooting
 
 **"Graphics.CopyTexture called with invalid source mip level (got 8, have
-8 mips)", or the world never opens with OcbCustomTextures 1.0.0** ~ the
-bundles were built with an older kit, which left out the two smallest mip
-levels. Rebuild them with this one.
+8 mips)", or the world never opens with OcbCustomTextures 1.0.0** ~ a paint
+texture is missing its smallest mip levels. Bundles built with a kit older
+than 1.9.1 have that problem, so rebuild them with this one. Packs made with
+other tools can have it too.
 
 **"Atlas.template.unity3d not found"** ~ the template lives next to the
 script. Run from inside the kit folder, or pass an absolute path to the
